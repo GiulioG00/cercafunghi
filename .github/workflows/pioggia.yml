@@ -9,11 +9,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with: { ref: dati, path: dati }
       - run: |
-          pip install -q scipy==1.14.1
+          pip install -q --only-binary :all: scipy
           curl -fsSL --connect-timeout 20 --max-time 200 --retry 2 --retry-all-errors --retry-delay 10 -w '%{remote_ip} %{time_total}s\n' -o arpa.nc https://www.arpa.piemonte.it/static/data/NWIOIprecDAY.nc
           python strumenti/pioggia.py arpa.nc dati/pioggia
           cd dati
