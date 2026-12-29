@@ -30,18 +30,30 @@ $("ramp").style.background = "linear-gradient(90deg," + RAMP.map(c => `rgb(${c})
 async function unpack() {
   const b = Uint8Array.from(atob(GRID64), c => c.charCodeAt(0));
   const a = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-  grid = {}; ["e", "t", "ca", "fa", "ab", "qu", "le", "pi", "ph"].forEach((k, j) => grid[k] = a.subarray(j * N, (j + 1) * N));
-  grid.c = new Uint16Array(a.slice(9 * N).buffer);
-  grid.marl = new Uint8Array(N); grid.hab = {};
-  for (let i = 0; i < N; i++) if (grid.t[i] && M.inLanghe(...ll(i))) grid.marl[i] = 1;
+  grid = {}; ["e", "t", "ca", "fa", "ab", "qu", "le", "pi", "al", "ro"].forEach((k, j) => grid[k] = a.subarray(j * N, (j + 1) * N));
+  grid.c = new Uint16Array(a.slice(10 * N).buffer); grid.hab = {};
   for (const k in M.KIND) { const h = grid.hab[k] = new Float32Array(N); for (let i = 0; i < N; i++) if (grid.t[i]) h[i] = M.habitat(k, info(i)) }
 }
-const info = i => ({ e: grid.e[i] * 10, t: grid.t[i] / 255, ca: grid.ca[i] / 100, fa: grid.fa[i] / 100, ab: grid.ab[i] / 100, qu: grid.qu[i] / 100, le: grid.le[i] / 100, pi: grid.pi[i] / 100, ph: grid.ph[i] / 10, marl: grid.marl[i] });
+const info = i => ({ e: grid.e[i] * 10, t: grid.t[i] / 255, ca: grid.ca[i] / 100, fa: grid.fa[i] / 100, ab: grid.ab[i] / 100, qu: grid.qu[i] / 100, le: grid.le[i] / 100, pi: grid.pi[i] / 100, al: grid.al[i] / 100, ro: grid.ro[i] });
 const Z = 512 * 256;
 const ll = i => { const x = (G.ox + i % G.w + .5) / Z * 360 - 180, y = Math.PI * (1 - 2 * (G.oy + (i / G.w | 0) + .5) / Z); return [Math.atan(Math.sinh(y)) * 180 / Math.PI, x] };
 const cell = (la, lo) => { const x = Math.floor((lo + 180) / 360 * Z - G.ox), y = Math.floor((1 - Math.asinh(Math.tan(la * Math.PI / 180)) / Math.PI) / 2 * Z - G.oy); return x < 0 || y < 0 || x >= G.w || y >= G.h ? -1 : y * G.w + x };
 
+const ROCK = ["", "Rocce silicee o scisti", "Rocce calcaree", "Marne o argille", "Ofioliti", "Depositi sciolti", "Bosco di terreni acidi", "Bosco di terreni calcarei"];
+
 /* meteo */
+// Pioggia misurata da Arpa Piemonte: sostituisce quella stimata nei giorni e nei punti in cui esiste.
+// ARPA riporta i mm misurati alla scala della fonte stimata (fattori 1,3 e 1,4 rispetto a ERA5, vedi README).
+const RAIN = "https://raw.githubusercontent.com/GiulioG00/cercafunghi/dati/pioggia/", ARPA = 1.3 / 1.4;
+async function measured(w) {
+  const ys = [...new Set(w.days.map(d => d.slice(0, 4)))], c = new AbortController(), k = setTimeout(() => c.abort(), 8000);
+  await Promise.all(ys.map(async y => { try {
+    const r = await fetch(RAIN + y + ".json", { signal: c.signal }); if (!r.ok) return;
+    const j = await r.json(), at = w.days.map(d => d.slice(0, 4) === y && d <= j.fino ? Math.round((Date.parse(d) - Date.parse(y + "-01-01")) / 864e5) : -1);
+    for (const n in j.pts) { const p = w.pts[n]; at.forEach((q, i) => { const v = q < 0 ? null : j.pts[n][q]; if (v != null) { p.p[i] = v * ARPA; (p.m ??= {})[i] = v } }) }
+  } catch { /* senza Arpa resta la stima */ } }));
+  clearTimeout(k);
+}
 async function weather(d) {
   // Oltre 7 giorni fa si usa l'archivio storico. Finestre corte: il servizio gratuito conta giorni e punti.
   const t = today(), back = Math.round((day(t) - day(d)) / 864e5), old = back > 7, slot = old ? "cf.wa" : "cf.wx";
@@ -56,7 +68,7 @@ async function weather(d) {
     const j = await r.json(), rd = a => a.map(x => x == null ? null : Math.round(x * 10) / 10);
     if (!Array.isArray(j) || j.length !== G.pts.length) throw Error("risposta incompleta");
     const w = { old, day: t, at: Date.now(), days: j[0].daily.time, pts: j.map(x => ({ p: rd(x.daily.precipitation_sum), t: rd(x.daily.temperature_2m_mean), n: rd(x.daily.temperature_2m_min) })) };
-    store.set(slot, w); return w;
+    await measured(w); store.set(slot, w); return w;
   } catch (e) { if (c && c.days.indexOf(d) >= M.DAYS) return { ...c, stale: true }; throw e }
 }
 const S = 8, gw = Math.ceil(G.w / S) + 1, gh = Math.ceil(G.h / S) + 1;
@@ -104,10 +116,10 @@ function spot() {
   const i = cell(...pick); if (i < 0 || !grid.c[i]) { s.replaceChildren(el("p", "Questo punto è fuori dalla zona coperta (province di Cuneo, Savona e Imperia).")); return }
   const b = best(i), e = grid.e[i] * 10, t = grid.t[i] / 255, [n, p] = G.com[grid.c[i] - 1], o = [el("h2", `${n} (${p}), ${e >= 2550 ? "oltre 2500" : "circa " + e} m`)];
   const g = el("p"); g.append(el("span", pc(b.v), "big"), " su 100" + (eff === "bosco" ? ", solo bosco" : "")); o.push(g);
-  const q = info(i), sorts = [["castagno", q.ca], ["faggio", q.fa], ["abeti", q.ab], ["querce", q.qu], ["leccio", q.le], ["pini", q.pi]].filter(x => x[1] >= .15).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]);
-  const wood = t < .1 ? "poco o niente bosco" : `alberi sul ${pc(t)}%, ` + (sorts.length ? "probabili " + sorts.join(", ") : "specie non chiara");
-  o.push(bar("Bosco e quota", b.h, wood + `. Suolo a pH ${q.ph.toFixed(1).replace(".", ",")}` + (grid.marl[i] ? ", marne delle Langhe" : "")));
-  if (b.m) { const w = wxAt(i); o.push(bar("Pioggia", b.m.rain, `${Math.round(w.r20)} mm caduti tra 10 e 29 giorni prima`), bar("Temperatura", b.m.temp * b.m.frost, `media ${b.m.t.toFixed(1).replace(".", ",")} °C in 20 giorni` + (b.m.frost < .9 ? ", con gelate recenti" : "")), bar("Stagione", b.m.sea, b.k === "estate" ? "porcini estivi e neri" : b.k === "ovuli" ? "ovuli reali" : "porcino d'autunno")) }
+  const q = info(i), sorts = [["castagno", q.ca], ["faggio", q.fa], ["abeti", q.ab], ["querce", q.qu], ["leccio", q.le], ["pini o larici", q.pi], ["altre latifoglie", q.al]].filter(x => x[1] >= .15).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]);
+  const wood = t < .1 ? "poco o niente bosco" : `alberi sul ${pc(t)}%, ` + (sorts.length ? sorts.join(", ") : "fuori dai boschi delle carte regionali");
+  o.push(bar("Bosco e quota", b.h, wood + (ROCK[q.ro] ? ". " + ROCK[q.ro] : "")));
+  if (b.m) { const w = wxAt(i); o.push(bar("Pioggia", b.m.rain, `${Math.round(w.r20)} mm caduti tra 10 e 29 giorni prima` + (w.arpa > .5 ? ", misurati da Arpa" : "")), bar("Temperatura", b.m.temp * b.m.frost, `media ${b.m.t.toFixed(1).replace(".", ",")} °C in 20 giorni` + (b.m.frost < .9 ? ", con gelate recenti" : "")), bar("Stagione", b.m.sea, b.k === "estate" ? "porcini estivi e neri" : b.k === "ovuli" ? "ovuli reali" : "porcino d'autunno")) }
   if (closed(grid.c[i])) o.push(el("p", "Il mercoledì qui la raccolta è chiusa.", "warn"));
   const a = el("a", "Apri in Google Maps"); a.href = `https://www.google.com/maps/search/?api=1&query=${pick[0].toFixed(5)},${pick[1].toFixed(5)}`; a.target = "_blank"; a.rel = "noopener"; o.push(el("p")); o.at(-1).append(a);
   s.replaceChildren(...o);
@@ -118,7 +130,7 @@ map.on("click", e => { choose([e.latlng.lat, e.latlng.lng]) });
 
 function summaryMsg() {
   const mx = tops[0]?.v || 0, who = sp === "porcini" ? "porcini" : "ovuli reali", d = nice(day(date));
-  if (eff === "bosco") return `Boschi adatti ${sp === "ovuli" ? "agli" : "ai"} ${who} per alberi, quota ed esposizione, senza contare il meteo.`;
+  if (eff === "bosco") return `Boschi adatti ${sp === "ovuli" ? "agli" : "ai"} ${who} per alberi, quota e terreno, senza contare il meteo.`;
   const s = Math.max(...M.SPECIES[sp].map(k => M.season(k, day(date))));
   let t = s < .15 ? `${d}: fuori stagione per ${sp === "ovuli" ? "gli" : "i"} ${who}. Guarda “Solo bosco adatto” per scegliere dove andare quando riparte.` : mx > .5 ? `${d}: condizioni molto buone, soprattutto a ${G.com[tops[0].c - 1][0]}.` : mx > .3 ? `${d}: condizioni discrete, le migliori a ${G.com[tops[0].c - 1][0]}.` : `${d}: condizioni scarse ovunque.`;
   if (wx?.stale) t += " Meteo non aggiornato: sei senza rete.";

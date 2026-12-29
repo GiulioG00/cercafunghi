@@ -1,0 +1,23 @@
+name: Pioggia Arpa Piemonte
+on:
+  schedule: [{ cron: "40 17 * * *" }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: pioggia
+jobs:
+  aggiorna:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: dati, path: dati }
+      - run: |
+          pip install -q scipy==1.14.1
+          curl -fsS --retry 4 --retry-delay 30 -o arpa.nc https://www.arpa.piemonte.it/static/data/NWIOIprecDAY.nc
+          python strumenti/pioggia.py arpa.nc dati/pioggia
+          cd dati
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pioggia
+          git diff --cached --quiet || { git commit -qm "Pioggia Arpa aggiornata"; git push -q; }

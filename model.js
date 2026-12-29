@@ -13,15 +13,19 @@ const M = (() => {
     ovuli: { el: [-50, 350, 700, 1100], t: 17, st: 3.5, lag: 22, sl: 5, beta: 1.62, sea: [.01, .01, .01, .02, .05, .1, .2, .35, .54, .74, .9, 1, .99, .87, .67, .45, .28, .17, .1, .08] }
   };
   const SPECIES = { porcini: ["autunno", "estate"], ovuli: ["ovuli"] };
-  // Marne delle Langhe, a destra del Tanaro (contorno approssimativo)
-  const LANGHE = [[44.72, 8.06], [44.74, 8.20], [44.62, 8.30], [44.50, 8.22], [44.42, 8.10], [44.41, 7.95], [44.52, 7.90], [44.64, 7.93]];
-  const inLanghe = (la, lo) => { let r = false; for (let i = 0, j = LANGHE.length - 1; i < LANGHE.length; j = i++) { const [a, b] = LANGHE[i], [c, d] = LANGHE[j]; if ((a > la) !== (c > la) && lo < (d - b) * (la - a) / (c - a) + b) r = !r } return r };
-  // c: {e quota m, t alberi, ca castagno, fa faggio, ab abeti, qu querce, le leccio e sughera, pi pini (0..1), ph, marl}
-  const wood = (k, c) => k === "autunno" ? .5 + .5 * cl((c.ca + c.fa + 1.5 * c.ab + c.qu + .3 * c.pi) / .7)
-    : k === "estate" ? .5 + .5 * cl((c.ca + .5 * c.fa + c.qu + .6 * c.le) / .5)
-    : (.45 + .55 * cl((c.ca + c.le + .5 * c.qu) / .4)) * (1 - .6 * cl((c.ab + .6 * c.fa) / .7));
-  const soil = (k, c) => k === "autunno" ? 1 - .5 * cl((c.ph - 6.4) / .8) : c.marl ? .6 : 1;
-  const habitat = (k, c) => cl((c.t - .1) / .5) * trap(c.e, ...KIND[k].el) * wood(k, c) * soil(k, c);
+  // c: {e quota m, t alberi, ca castagno, fa faggio, ab abeti, qu querce, le leccio, pi pini, al altri boschi (quote 0..1), ro roccia}
+  // ro: 1 silicee e scisti, 2 calcari, 3 marne, 4 ofioliti, 5 depositi, 6 bosco acidofilo, 7 bosco calcifilo, 0 altro
+  const SOIL = { 2: .55, 3: .6, 4: .75, 7: .6 };
+  const area = c => c.ca + c.fa + c.ab + c.qu + c.le + c.pi + c.al;
+  const wood = (k, c) => { const W = area(c) + .05;
+    return k === "autunno" ? .35 + .65 * cl((c.ca + c.fa + 1.3 * c.ab + .8 * c.qu + .4 * c.pi + .2 * c.le) / W / .7)
+      : k === "estate" ? .35 + .65 * cl((c.ca + .6 * c.fa + c.qu + .6 * c.le + .2 * c.pi) / W / .7)
+      : .3 + .7 * cl((c.ca + .8 * c.le + .8 * c.qu + .2 * c.pi) / W / .6) };
+  // La roccia conta solo per i porcini: per gli ovuli i ritrovamenti non mostrano differenze.
+  const soil = (k, c) => k === "ovuli" ? 1 : SOIL[c.ro] || 1;
+  // Alberi fuori dai boschi delle carte regionali (noccioleti, pioppeti, parchi) contano poco.
+  const real = c => .15 + .85 * cl(area(c) / .4);
+  const habitat = (k, c) => cl((c.t - .1) / .5) * real(c) * trap(c.e, ...KIND[k].el) * wood(k, c) * soil(k, c);
   const season = (k, d) => {
     const n = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5), x = (n - 135) / 10, a = KIND[k].sea;
     if (x <= 0) return a[0] * cl(1 + x / 2); if (x >= 19) return a[19] * cl(1 - (x - 19) / 3);
@@ -32,11 +36,11 @@ const M = (() => {
   const LAPSE = 6.5, DAYS = 38, WET = 1.4; // WET: la fonte meteo dell'app da circa il 70% della pioggia ERA5 usata per la taratura
   const kern = {}; for (const k in KIND) { const a = Array.from({ length: DAYS + 1 }, (_, L) => gau(L, KIND[k].lag, KIND[k].sl)), s = a.reduce((x, y) => x + y); kern[k] = a.map(x => x / s) }
   const summary = (w, i, elev) => {
-    const add = elev * LAPSE / 1000; let s = 0, c = 0, mn = 99, r = 0;
+    const add = elev * LAPSE / 1000; let s = 0, c = 0, mn = 99, r = 0, q20 = 0;
     for (let j = i - 19; j <= i; j++) if (w.t[j] != null) { s += w.t[j]; c++ }
     for (let j = i - 4; j <= i; j++) if (w.n[j] != null) mn = Math.min(mn, w.n[j]);
-    for (let j = i - 29; j <= i - 10; j++) r += w.p[j] || 0;
-    const o = { r20: r, t20: s / c + add, min5: mn + add };
+    for (let j = i - 29; j <= i - 10; j++) { r += (w.m?.[j] ?? w.p[j]) || 0; if (w.m?.[j] != null) q20++ }
+    const o = { r20: r, t20: s / c + add, min5: mn + add, arpa: q20 / 20 };
     for (const k in KIND) { let q = 0; for (let L = 0; L <= DAYS; L++) q += (w.p[i - L] || 0) * kern[k][L]; o["w_" + k] = q * 26 }
     return o;
   };
@@ -45,6 +49,6 @@ const M = (() => {
     const rain = Math.min(1, ((1 + s["w_" + k] * wet / 20) / 9.5) ** p.beta), temp = gau(t, p.t, p.st), frost = 1 - .7 * (1 - ramp(mn, -3, 1)), sea = season(k, d);
     return { rain, temp, frost, sea, t, v: rain * temp * frost * sea };
   };
-  return { DAYS, KIND, SPECIES, habitat, summary, meteo, season, inLanghe };
+  return { DAYS, KIND, SPECIES, habitat, summary, meteo, season };
 })();
 if (typeof module !== "undefined") module.exports = M;
