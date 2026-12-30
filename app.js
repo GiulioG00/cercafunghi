@@ -1,6 +1,6 @@
 {
 const $ = i => document.getElementById(i), G = GEO, N = G.w * G.h, FC = 10;
-for (const k of ["cf.wx", "cf.wa"]) try { localStorage.removeItem(k) } catch {}
+for (const k of ["cf.wx", "cf.wa", "cf.wx4", "cf.wa4"]) try { localStorage.removeItem(k) } catch {}
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } } };
 const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e };
 const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -52,12 +52,17 @@ async function measured(w) {
     const r = await fetch(RAIN + y + s + ".json", { signal: c.signal }); if (!r.ok) return;
     const j = await r.json(), at = w.days.map(d => d.slice(0, 4) === y && d <= j.fino ? Math.round((Date.parse(d) - Date.parse(y + "-01-01")) / 864e5) : -1);
     for (const n in j.pts) { const p = w.pts[n]; at.forEach((q, i) => { const v = q < 0 ? null : j.pts[n][q]; if (v != null) { p.p[i] = v * k / M.WET; (p.m ??= {})[i] = v } }) }
-  } catch { /* senza misure resta la stima */ } })));
+  } catch { /* senza misure resta la stima */ } })).concat(ys.map(async y => { try {
+    // Segnalazioni recenti di porcini nei dintorni: ln del rapporto con il solito, zero se mancano
+    const r = await fetch(RAIN + y + "-segn.json", { signal: c.signal }); if (!r.ok) return;
+    const j = await r.json(); w.days.forEach((d, i) => { if (d.slice(0, 4) !== y || d > j.fino) return; const q = Math.round((Date.parse(d) - Date.parse(y + "-01-01")) / 864e5);
+      for (const n in j.pts) { const v = j.pts[n][q]; if (v != null) (w.pts[n].g ??= {})[i] = v } });
+  } catch { /* senza segnalazioni il segnale resta zero */ } })));
   clearTimeout(stop);
 }
 async function weather(d) {
   // Oltre 7 giorni fa si usa l'archivio storico. Finestre corte: il servizio gratuito conta giorni e punti.
-  const t = today(), back = Math.round((day(t) - day(d)) / 864e5), old = back > 7, slot = old ? "cf.wa4" : "cf.wx4";
+  const t = today(), back = Math.round((day(t) - day(d)) / 864e5), old = back > 7, slot = old ? "cf.wa5" : "cf.wx5";
   const ok = w => w && !!w.old === old && w.days.indexOf(d) >= M.DAYS && (old || w.day === t && Date.now() - w.at < 6 * 36e5);
   if (ok(wx)) return wx;
   const c = store.get(slot, null); if (ok(c)) return c;
@@ -120,7 +125,7 @@ function spot() {
   const q = info(i), sorts = [["castagno", q.ca], ["faggio", q.fa], ["abeti", q.ab], ["querce", q.qu], ["leccio", q.le], ["pini o larici", q.pi], ["altre latifoglie", q.al]].filter(x => x[1] >= .15).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]);
   const wood = t < .1 ? "poco o niente bosco" : `alberi sul ${pc(t)}%, ` + (sorts.length ? sorts.join(", ") : "fuori dai boschi delle carte regionali");
   o.push(bar("Bosco e quota", b.h, wood + (ROCK[q.ro] ? ". " + ROCK[q.ro] : "")));
-  if (b.m) { const w = wxAt(i); o.push(bar("Pioggia", b.m.rain, `${Math.round(w.r20)} mm caduti tra 10 e 29 giorni prima` + (w.meas > .5 ? ", misurati" : "")), bar("Temperatura", b.m.temp * b.m.frost, `media ${b.m.t.toFixed(1).replace(".", ",")} °C in 20 giorni` + (b.m.frost < .9 ? ", con gelate recenti" : "")), bar("Stagione", b.m.sea, b.k === "estate" ? "porcini estivi e neri" : b.k === "ovuli" ? "ovuli reali" : "porcino d'autunno")) }
+  if (b.m) { const w = wxAt(i); o.push(bar("Pioggia", b.m.rain, `${Math.round(w.r20)} mm caduti tra 10 e 29 giorni prima` + (w.meas > .5 ? ", misurati" : "")), bar("Temperatura", b.m.temp * b.m.frost, `media ${b.m.t.toFixed(1).replace(".", ",")} °C in 20 giorni` + (b.m.frost < .9 ? ", con gelate recenti" : "")), bar("Stagione", b.m.sea, b.k === "estate" ? "porcini estivi e neri" : b.k === "ovuli" ? "ovuli reali" : "porcino d'autunno")); if (b.k === "autunno" && w.g) { const f = Math.exp(w.g); o.push(bar("Segnalazioni", Math.min(1, f / 2), f > 1.25 ? "più porcini del solito nei dintorni" : f < .8 ? "meno porcini del solito nei dintorni" : "porcini come al solito nei dintorni")) } }
   if (closed(grid.c[i])) o.push(el("p", "Il mercoledì qui la raccolta è chiusa.", "warn"));
   const a = el("a", "Apri in Google Maps"); a.href = `https://www.google.com/maps/search/?api=1&query=${pick[0].toFixed(5)},${pick[1].toFixed(5)}`; a.target = "_blank"; a.rel = "noopener"; o.push(el("p")); o.at(-1).append(a);
   s.replaceChildren(...o);

@@ -40,14 +40,18 @@ const M = (() => {
     for (let j = i - 19; j <= i; j++) if (w.t[j] != null) { s += w.t[j]; c++ }
     for (let j = i - 4; j <= i; j++) if (w.n[j] != null) mn = Math.min(mn, w.n[j]);
     for (let j = i - 29; j <= i - 10; j++) { r += (w.m?.[j] ?? w.p[j]) || 0; if (w.m?.[j] != null) q20++ }
-    const o = { r20: r, t20: s / c + add, min5: mn + add, meas: q20 / 20 };
+    let r14 = 0, r30 = 0; for (let L = 1; L <= 30; L++) { const x = w.p[i - L] || 0; r30 += x; if (L > 6 && L < 21) r14 += x }
+    const o = { r20: r, t20: s / c + add, min5: mn + add, meas: q20 / 20, r14, r30, g: w.g?.[i] || 0 };
     for (const k in KIND) { let q = 0; for (let L = 0; L <= DAYS; L++) q += (w.p[i - L] || 0) * kern[k][L]; o["w_" + k] = q * 26 }
     return o;
   };
   const meteo = (k, s, e, d, wet = WET) => {
     const p = KIND[k], dt = e * LAPSE / 1000, t = s.t20 - dt, mn = s.min5 - dt;
     const rain = Math.min(1, ((1 + s["w_" + k] * wet / 20) / 9.5) ** p.beta), temp = gau(t, p.t, p.st), frost = 1 - .7 * (1 - ramp(mn, -3, 1)), sea = season(k, d);
-    return { rain, temp, frost, sea, t, v: rain * temp * frost * sea };
+    let v = rain * temp * frost * sea;
+    // Porcino d'autunno: pioggia abbondante e segnalazioni recenti correggono l'indice di base (README, "A parità di stagione")
+    if (k === "autunno") v = Math.min(1, Math.exp(-1.924 + .408 * (Math.log(v + 1e-4) + .505 * Math.log1p(s.r14 * wet / 10) + .834 * Math.log1p(s.r30 * wet / 10) + 2.091 * s.g)));
+    return { rain, temp, frost, sea, t, v };
   };
   return { DAYS, WET, KIND, SPECIES, habitat, summary, meteo, season };
 })();
