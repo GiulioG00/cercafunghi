@@ -1,5 +1,6 @@
 {
 const $ = i => document.getElementById(i), G = GEO, N = G.w * G.h, FC = 10;
+for (const k of ["cf.wx", "cf.wa"]) try { localStorage.removeItem(k) } catch {}
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true } catch { return false } } };
 const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e };
 const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -42,25 +43,25 @@ const cell = (la, lo) => { const x = Math.floor((lo + 180) / 360 * Z - G.ox), y 
 const ROCK = ["", "Rocce silicee o scisti", "Rocce calcaree", "Marne o argille", "Ofioliti", "Depositi sciolti", "Bosco di terreni acidi", "Bosco di terreni calcarei"];
 
 /* meteo */
-// Pioggia misurata da Arpa Piemonte: sostituisce quella stimata nei giorni e nei punti in cui esiste.
-// ARPA riporta i mm misurati alla scala della fonte stimata (fattori 1,3 e 1,4 rispetto a ERA5, vedi README).
-const RAIN = "https://raw.githubusercontent.com/GiulioG00/cercafunghi/dati/pioggia/", ARPA = 1.3 / 1.4;
+// Pioggia misurata: Arpa Piemonte nei punti piemontesi, radar e pluviometri della Protezione Civile negli altri.
+// Sostituisce la stima nei giorni e nei punti in cui esiste. "k" la porta alla scala usata per la taratura (README).
+const RAIN = "https://raw.githubusercontent.com/GiulioG00/cercafunghi/dati/pioggia/", SRC = [["", 1.3], ["-dpc", 1]];
 async function measured(w) {
-  const ys = [...new Set(w.days.map(d => d.slice(0, 4)))], c = new AbortController(), k = setTimeout(() => c.abort(), 8000);
-  await Promise.all(ys.map(async y => { try {
-    const r = await fetch(RAIN + y + ".json", { signal: c.signal }); if (!r.ok) return;
+  const ys = [...new Set(w.days.map(d => d.slice(0, 4)))], c = new AbortController(), stop = setTimeout(() => c.abort(), 8000);
+  await Promise.all(ys.flatMap(y => SRC.map(async ([s, k]) => { try {
+    const r = await fetch(RAIN + y + s + ".json", { signal: c.signal }); if (!r.ok) return;
     const j = await r.json(), at = w.days.map(d => d.slice(0, 4) === y && d <= j.fino ? Math.round((Date.parse(d) - Date.parse(y + "-01-01")) / 864e5) : -1);
-    for (const n in j.pts) { const p = w.pts[n]; at.forEach((q, i) => { const v = q < 0 ? null : j.pts[n][q]; if (v != null) { p.p[i] = v * ARPA; (p.m ??= {})[i] = v } }) }
-  } catch { /* senza Arpa resta la stima */ } }));
-  clearTimeout(k);
+    for (const n in j.pts) { const p = w.pts[n]; at.forEach((q, i) => { const v = q < 0 ? null : j.pts[n][q]; if (v != null) { p.p[i] = v * k / M.WET; (p.m ??= {})[i] = v } }) }
+  } catch { /* senza misure resta la stima */ } })));
+  clearTimeout(stop);
 }
 async function weather(d) {
   // Oltre 7 giorni fa si usa l'archivio storico. Finestre corte: il servizio gratuito conta giorni e punti.
-  const t = today(), back = Math.round((day(t) - day(d)) / 864e5), old = back > 7, slot = old ? "cf.wa" : "cf.wx";
+  const t = today(), back = Math.round((day(t) - day(d)) / 864e5), old = back > 7, slot = old ? "cf.wa4" : "cf.wx4";
   const ok = w => w && !!w.old === old && w.days.indexOf(d) >= M.DAYS && (old || w.day === t && Date.now() - w.at < 6 * 36e5);
   if (ok(wx)) return wx;
   const c = store.get(slot, null); if (ok(c)) return c;
-  const q = f => G.pts.map(f).join(), base = `latitude=${q(p => p[0])}&longitude=${q(p => p[1])}&elevation=${q(p => p[2])}&daily=precipitation_sum,temperature_2m_mean,temperature_2m_min&timezone=Europe%2FRome`;
+  const q = f => G.pts.map(f).join(), base = `latitude=${q(p => p[0])}&longitude=${q(p => p[1])}&elevation=${q(p => p[2])}&daily=precipitation_sum,temperature_2m_mean,temperature_2m_min&timezone=Europe%2FRome&models=ecmwf_ifs`;
   const end = plus(day(d), Math.min(10, back - 7));
   const u = old ? `https://archive-api.open-meteo.com/v1/archive?${base}&start_date=${iso(plus(day(d), -40))}&end_date=${iso(end)}` : `https://api.open-meteo.com/v1/forecast?${base}&past_days=45&forecast_days=${FC}`;
   try {
@@ -119,7 +120,7 @@ function spot() {
   const q = info(i), sorts = [["castagno", q.ca], ["faggio", q.fa], ["abeti", q.ab], ["querce", q.qu], ["leccio", q.le], ["pini o larici", q.pi], ["altre latifoglie", q.al]].filter(x => x[1] >= .15).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]);
   const wood = t < .1 ? "poco o niente bosco" : `alberi sul ${pc(t)}%, ` + (sorts.length ? sorts.join(", ") : "fuori dai boschi delle carte regionali");
   o.push(bar("Bosco e quota", b.h, wood + (ROCK[q.ro] ? ". " + ROCK[q.ro] : "")));
-  if (b.m) { const w = wxAt(i); o.push(bar("Pioggia", b.m.rain, `${Math.round(w.r20)} mm caduti tra 10 e 29 giorni prima` + (w.arpa > .5 ? ", misurati da Arpa" : "")), bar("Temperatura", b.m.temp * b.m.frost, `media ${b.m.t.toFixed(1).replace(".", ",")} °C in 20 giorni` + (b.m.frost < .9 ? ", con gelate recenti" : "")), bar("Stagione", b.m.sea, b.k === "estate" ? "porcini estivi e neri" : b.k === "ovuli" ? "ovuli reali" : "porcino d'autunno")) }
+  if (b.m) { const w = wxAt(i); o.push(bar("Pioggia", b.m.rain, `${Math.round(w.r20)} mm caduti tra 10 e 29 giorni prima` + (w.meas > .5 ? ", misurati" : "")), bar("Temperatura", b.m.temp * b.m.frost, `media ${b.m.t.toFixed(1).replace(".", ",")} °C in 20 giorni` + (b.m.frost < .9 ? ", con gelate recenti" : "")), bar("Stagione", b.m.sea, b.k === "estate" ? "porcini estivi e neri" : b.k === "ovuli" ? "ovuli reali" : "porcino d'autunno")) }
   if (closed(grid.c[i])) o.push(el("p", "Il mercoledì qui la raccolta è chiusa.", "warn"));
   const a = el("a", "Apri in Google Maps"); a.href = `https://www.google.com/maps/search/?api=1&query=${pick[0].toFixed(5)},${pick[1].toFixed(5)}`; a.target = "_blank"; a.rel = "noopener"; o.push(el("p")); o.at(-1).append(a);
   s.replaceChildren(...o);

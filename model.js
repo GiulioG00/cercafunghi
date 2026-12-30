@@ -4,13 +4,13 @@ const M = (() => {
   const ramp = (x, a, b) => cl((x - a) / (b - a));
   const trap = (x, a, b, c, d) => Math.min(ramp(x, a, b), 1 - ramp(x, c, d));
   const gau = (x, m, s) => Math.exp(-((x - m) ** 2) / (2 * s * s));
-  // Parametri ricavati da 1.857 ritrovamenti datati (GBIF, 2005-2026, Nord Italia e Francia sud-est)
-  // confrontati con il meteo degli stessi posti in altri giorni. Metodo in README.md.
-  // sea: frequenza stagionale dal 15 maggio, un valore ogni 10 giorni.
+  // Parametri ricavati da ritrovamenti datati (GBIF, 2005-2026) confrontati con il meteo degli stessi posti in altri giorni.
+  // autunno: Nord Italia e Francia sud-est. estate e ovuli: anche Svizzera, Spagna, Francia, Austria e Appennino.
+  // sea: frequenza stagionale dal 15 maggio, un valore ogni 10 giorni. Metodo in README.md.
   const KIND = {
     autunno: { el: [250, 1000, 1800, 2100], t: 13.2, st: 4.6, lag: 20, sl: 7, beta: .78, sea: [.01, .02, .02, .03, .06, .1, .18, .3, .45, .63, .81, .95, 1, .94, .78, .59, .41, .28, .2, .16] },
-    estate: { el: [-50, 350, 850, 1800], t: 19.2, st: 3.6, lag: 16, sl: 5, beta: 1.48, sea: [.26, .27, .3, .33, .36, .34, .31, .26, .23, .23, .27, .36, .52, .75, .96, 1, .85, .62, .43, .32] },
-    ovuli: { el: [-50, 350, 700, 1100], t: 17, st: 3.5, lag: 22, sl: 5, beta: 1.62, sea: [.01, .01, .01, .02, .05, .1, .2, .35, .54, .74, .9, 1, .99, .87, .67, .45, .28, .17, .1, .08] }
+    estate: { el: [-50, 350, 850, 1800], t: 19.5, st: 3.9, lag: 16, sl: 5, beta: 1.6, sea: [.34, .35, .39, .43, .46, .45, .4, .33, .29, .27, .3, .37, .52, .72, .92, 1, .92, .74, .56, .46] },
+    ovuli: { el: [-50, 350, 700, 1100], t: 17.5, st: 3.7, lag: 22, sl: 5, beta: 1.95, sea: [.01, .02, .02, .04, .07, .13, .23, .39, .58, .77, .92, 1, .98, .87, .7, .51, .35, .24, .17, .14] }
   };
   const SPECIES = { porcini: ["autunno", "estate"], ovuli: ["ovuli"] };
   // c: {e quota m, t alberi, ca castagno, fa faggio, ab abeti, qu querce, le leccio, pi pini, al altri boschi (quote 0..1), ro roccia}
@@ -33,14 +33,14 @@ const M = (() => {
   };
   // Riassunto meteo di un punto al giorno i: temperature riportate al livello del mare (6,5 °C/km).
   // La pioggia conta di piu a 2-3 settimane di distanza; equivalente su 26 giorni, in mm.
-  const LAPSE = 6.5, DAYS = 38, WET = 1.4; // WET: la fonte meteo dell'app da circa il 70% della pioggia ERA5 usata per la taratura
+  const LAPSE = 6.5, DAYS = 38, WET = 1.1, BIAS = .5; // la fonte dell'app (ECMWF IFS) da' il 90% della pioggia e 0,5 °C in meno di ERA5, usata per la taratura
   const kern = {}; for (const k in KIND) { const a = Array.from({ length: DAYS + 1 }, (_, L) => gau(L, KIND[k].lag, KIND[k].sl)), s = a.reduce((x, y) => x + y); kern[k] = a.map(x => x / s) }
-  const summary = (w, i, elev) => {
-    const add = elev * LAPSE / 1000; let s = 0, c = 0, mn = 99, r = 0, q20 = 0;
+  const summary = (w, i, elev, bias = BIAS) => {
+    const add = elev * LAPSE / 1000 + bias; let s = 0, c = 0, mn = 99, r = 0, q20 = 0;
     for (let j = i - 19; j <= i; j++) if (w.t[j] != null) { s += w.t[j]; c++ }
     for (let j = i - 4; j <= i; j++) if (w.n[j] != null) mn = Math.min(mn, w.n[j]);
     for (let j = i - 29; j <= i - 10; j++) { r += (w.m?.[j] ?? w.p[j]) || 0; if (w.m?.[j] != null) q20++ }
-    const o = { r20: r, t20: s / c + add, min5: mn + add, arpa: q20 / 20 };
+    const o = { r20: r, t20: s / c + add, min5: mn + add, meas: q20 / 20 };
     for (const k in KIND) { let q = 0; for (let L = 0; L <= DAYS; L++) q += (w.p[i - L] || 0) * kern[k][L]; o["w_" + k] = q * 26 }
     return o;
   };
@@ -49,6 +49,6 @@ const M = (() => {
     const rain = Math.min(1, ((1 + s["w_" + k] * wet / 20) / 9.5) ** p.beta), temp = gau(t, p.t, p.st), frost = 1 - .7 * (1 - ramp(mn, -3, 1)), sea = season(k, d);
     return { rain, temp, frost, sea, t, v: rain * temp * frost * sea };
   };
-  return { DAYS, KIND, SPECIES, habitat, summary, meteo, season };
+  return { DAYS, WET, KIND, SPECIES, habitat, summary, meteo, season };
 })();
 if (typeof module !== "undefined") module.exports = M;
